@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3DCoMPaT++ → Habitat object builder</title>
+<script type="module"
+  src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+<style>
+  :root { --bg:#1e1f24; --panel:#2a2c33; --line:#3a3d46; --fg:#e6e6e6;
+          --muted:#9aa0ac; --accent:#5b9dff; --ok:#4caf72; --warn:#e0653a;
+          /* drag-resizable track sizes */
+          --lw:240px; --rw:330px; --bh:200px; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font:13px/1.45 system-ui, sans-serif; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em;
+    color:var(--muted); margin:0 0 8px; }
+  .app { display:grid; height:100vh;
+    grid-template-columns: var(--lw) 6px minmax(0,1fr) 6px var(--rw);
+    grid-template-rows: minmax(0,1fr) 6px var(--bh);
+    grid-template-areas: "left gl center gr right" "gb gb gb gb gb"
+                         "bottom bottom bottom bottom bottom";
+    background:var(--line); }
+  .panel { background:var(--panel); padding:12px; overflow:auto; }
+  #left   { grid-area:left; display:flex; flex-direction:column; }
+  #center { grid-area:center; background:#000; padding:0; display:flex; flex-direction:column; }
+  #right  { grid-area:right; }
+  #bottom { grid-area:bottom; }
+  /* drag gutters */
+  .gutter { background:var(--line); }
+  .gutter:hover { background:var(--accent); }
+  #gl { grid-area:gl; cursor:col-resize; }
+  #gr { grid-area:gr; cursor:col-resize; }
+  #gb { grid-area:gb; cursor:row-resize; }
+
+  model-viewer { width:100%; flex:1; background:#15161a; }
+  .viewbar { padding:6px 10px; background:var(--panel); color:var(--muted);
+    font-size:12px; display:flex; gap:14px; align-items:center; }
+
+  label { display:block; color:var(--muted); margin:8px 0 2px; }
+  select, input, button { font:inherit; color:var(--fg); background:#1b1c21;
+    border:1px solid var(--line); border-radius:5px; padding:5px 7px; }
+  select, input { width:100%; }
+  button { cursor:pointer; background:#33363f; }
+  button:hover { border-color:var(--accent); }
+  input[readonly] { color:var(--muted); background:#17181c; }
+  /* recipe name cell: readonly by default, small lock toggle inside the box */
+  td.namecell { position:relative; }
+  input.rn { font:inherit; padding:2px 22px 2px 5px; width:100%; }
+  input.rn[readonly] { border-color:transparent; }
+  input.rn:not([readonly]) { color:var(--fg); border-color:var(--accent); }
+  .lock-in { position:absolute; right:5px; top:50%; transform:translateY(-50%);
+    background:none; border:none; padding:0; font-size:11px; line-height:1;
+    cursor:pointer; opacity:.65; }
+  .lock-in:hover { opacity:1; border:none; }
+  button.primary { background:var(--accent); color:#08121f; border-color:var(--accent); font-weight:600; }
+  button.ok { background:var(--ok); color:#06150d; border-color:var(--ok); font-weight:600; }
+  .row { display:flex; gap:6px; align-items:center; }
+  .row > * { flex:1; }
+  .row > button { flex:0 0 auto; }
+
+  .shapes { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px;
+    flex:1 1 auto; min-height:140px; overflow:auto; align-content:flex-start;
+    border:1px solid var(--line); border-radius:6px; padding:6px; }
+  .shapes button { padding:2px 6px; font-size:12px; position:relative; }
+  .shapes button.sel { background:var(--accent); color:#08121f; border-color:var(--accent); }
+  .shapes button.offsplit { opacity:.4; }
+  .shapes button .sb { font-size:9px; color:var(--muted); margin-left:3px;
+    text-transform:uppercase; vertical-align:top; }
+  .shapes button.sel .sb { color:#08121f; }
+
+  /* texture editor: part -> material swatch picker */
+  .parts { display:grid; grid-template-columns:1fr 1.4fr; gap:6px 8px; align-items:center; }
+  .parts .pname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .matfield { display:flex; align-items:center; gap:6px; cursor:pointer;
+    background:#1b1c21; border:1px solid var(--line); border-radius:5px; padding:3px 6px; }
+  .matfield:hover { border-color:var(--accent); }
+  .matfield img { width:22px; height:22px; border-radius:3px; object-fit:cover;
+    background:#111; flex:0 0 auto; }
+  .matfield .mname { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .matfield .caret { color:var(--muted); }
+  .swatch { width:20px; height:20px; border-radius:3px; object-fit:cover;
+    vertical-align:middle; background:#111; }
+
+  /* floating material picker popup */
+  #matPopup { position:fixed; z-index:50; display:none; background:var(--panel);
+    border:1px solid var(--accent); border-radius:8px; box-shadow:0 8px 28px #000a;
+    width:260px; overflow:hidden; }
+  #matPopup.open { display:block; }
+  #matSearch { margin:8px; width:calc(100% - 16px); }
+  #matItems { max-height:46vh; overflow-y:auto; padding:0 4px 8px; }
+  .matgroup { color:var(--muted); font-size:11px; text-transform:uppercase;
+    letter-spacing:.04em; padding:6px 6px 2px; position:sticky; top:0; background:var(--panel); }
+  #matPopup.filtering .matgroup { display:none; }
+  .matitem { display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:5px; cursor:pointer; }
+  .matitem:hover { background:#3a3d46; }
+  .matitem img { width:32px; height:32px; border-radius:4px; object-fit:cover; background:#111; flex:0 0 auto; }
+
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:3px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .muted { color:var(--muted); }
+  .err { color:var(--warn); }
+  .x { color:var(--warn); background:none; border:none; cursor:pointer; padding:0 4px; }
+
+  /* recipe table: fixed layout + drag-resizable columns */
+  #recipeTable { table-layout:fixed; }
+  #recipeTable th { position:relative; }
+  #recipeTable td { word-break:break-word; overflow-wrap:anywhere; }
+  tr.entry-row { cursor:pointer; }
+  tr.entry-row:hover td { background:#31343d; }
+  .colgrip { position:absolute; right:-3px; top:0; width:6px; height:100%;
+    cursor:col-resize; user-select:none; z-index:2; }
+  .colgrip:hover { background:var(--accent); }
+
+  /* composition hint on the left panel */
+  #compHint { flex:0 0 auto; margin-top:8px; font-size:11px; }
+  #compHint code { background:#1b1c21; border:1px solid var(--line);
+    border-radius:3px; padding:0 3px; color:var(--fg); }
+  details > summary { cursor:pointer; color:var(--muted); margin-top:8px; }
+  .matlist { font-size:11px; color:var(--muted); }
+  hr { border:none; border-top:1px solid var(--line); margin:12px 0; }
+  #status { min-height:16px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- LEFT: browse -->
+  <div id="left" class="panel">
+    <h2 title="Pick an object category, then a specific shape to texture">Browse</h2>
+    <label title="Object categories in the dataset (count = number of shapes)">Class</label>
+    <select id="classSel"></select>
+    <div class="row" style="margin-top:6px">
+      <div><label title="Which split's compositions to seed from (recipe-level)">Split</label>
+        <select id="split" title="train or valid"><option>train</option><option>valid</option></select></div>
+      <div><label title="How finely shapes are split into parts (recipe-level)">Level</label>
+        <select id="level" title="fine or coarse"><option>fine</option><option>coarse</option></select></div>
+    </div>
+    <input id="shapeFilter" placeholder="filter shape ids…" style="margin-top:6px"
+      title="Type to narrow the shape list below">
+    <div id="shapes" class="shapes" title="Shape IDs in this class — click one to load its parts"></div>
+
+    <label title="Add the shape using the dataset's ready-made compositions">Add by composition(s)</label>
+    <div class="row">
+      <input id="addComps" type="text" placeholder="0, 0-3 or 0,2,5"
+        title="A single index, a range (0-3), or a list (0,2,5); blank means 0">
+      <button id="addByComps" title="Add one recipe entry covering these compositions">Add</button>
+    </div>
+    <div id="compPreview" class="muted" style="font-size:11px; margin-top:4px"></div>
+
+    <div id="compHint" class="muted">
+      Select a shape to see its available compositions.
+    </div>
+  </div>
+
+  <div id="gl" class="gutter" title="Drag to resize"></div>
+
+  <!-- CENTER: live preview -->
+  <div id="center">
+    <model-viewer id="viewer" camera-controls auto-rotate shadow-intensity="1"
+      exposure="1" environment-image="neutral"
+      title="Drag to orbit · scroll to zoom · updates live as you edit materials"></model-viewer>
+    <div class="viewbar">
+      <span id="vTitle" class="muted">Pick a shape to preview</span>
+      <span id="vMeta" class="muted"></span>
+      <span id="vBusy" class="muted"></span>
+    </div>
+  </div>
+
+  <div id="gr" class="gutter" title="Drag to resize"></div>
+
+  <!-- RIGHT: texture editor -->
+  <div id="right" class="panel">
+    <h2 title="Assign a material to each part of the selected shape">Texture parts</h2>
+    <div id="editorEmpty" class="muted">Select a shape on the left.</div>
+    <div id="editor" style="display:none">
+      <div class="row">
+        <input id="baseComp" type="number" min="0" value="0"
+          title="A ready-made composition index to copy materials from">
+        <button id="reseed" title="Replace all parts with a ready-made composition's materials">Reseed from comp</button>
+      </div>
+      <div class="parts" id="parts"></div>
+      <hr>
+      <label title="Auto-generated from the parts + materials (identical content ⇒ same name). To rename, unlock the row in the recipe list below.">Object name</label>
+      <input id="objName" type="text" readonly
+        title="Auto-generated — rename in the recipe list after adding">
+      <div style="height:6px"></div>
+      <button class="ok" id="addCustom" style="width:100%"
+        title="Add the current hand-textured object to the recipe">Add hand-textured to recipe</button>
+    </div>
+  </div>
+
+  <div id="gb" class="gutter" title="Drag to resize"></div>
+
+  <!-- BOTTOM: recipe + actions -->
+  <div id="bottom" class="panel">
+    <h2 title="Everything queued for the build; reproducible as a YAML recipe">Recipe</h2>
+    <div class="row" style="margin-bottom:8px">
+      <input id="recipePath" type="text" placeholder="path/to/recipe.yaml" style="flex:2"
+        title="File path for Save / Load (supports ~)">
+      <button id="saveBtn" title="Write the current recipe to that path">Save</button>
+      <button id="loadBtn" title="Replace the recipe with one loaded from that path">Load</button>
+    </div>
+    <div class="row" style="margin-bottom:8px">
+      <div style="flex:1"><label title="Largest object dimension after rescaling (YCB-like ~0.12)">Max size (m)</label>
+        <input id="size" type="number" step="0.01" min="0.01"
+          title="Meshes are rescaled so the biggest extent equals this — a recipe-level setting"></div>
+      <div style="flex:2"><label title="Where 'Build dataset' writes the Habitat objects">Output dir</label>
+        <input id="outdir" type="text" title="Dataset output directory (supports ~) — a recipe-level setting"></div>
+      <button class="primary" id="buildBtn" style="flex:0 0 auto; align-self:flex-end"
+        title="Write the whole recipe as a Habitat object dataset to the output dir">Build dataset</button>
+    </div>
+    <div id="status"></div>
+    <table id="recipeTable">
+      <colgroup>
+        <col style="width:44px"><col style="width:22%"><col><col style="width:40px">
+      </colgroup>
+      <thead><tr>
+        <th>#<span class="colgrip"></span></th>
+        <th>Object<span class="colgrip"></span></th>
+        <th>Detail<span class="colgrip"></span></th>
+        <th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- floating material picker (one shared instance) -->
+<div id="matPopup">
+  <input id="matSearch" placeholder="filter materials…" autocomplete="off">
+  <div id="matItems"></div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const thumbUrl = m => "/api/material_thumb/" + encodeURIComponent(m);
+const api = async (url, opts) => {
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+};
+const post = (url, body) => api(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body||{})});
+const put  = (url, body) => api(url, {method:"PUT",  headers:{"Content-Type":"application/json"}, body:JSON.stringify(body||{})});
+const del  = url => api(url, {method:"DELETE"});
+
+let CATALOG = null;       // {classes, materials:{family:[mat]}}
+let FAMILIES = [];        // sorted family names
+let ALL_SHAPES = [];      // shape ids in the current class (for filtering)
+let current = null;       // {shape_id, cls, parts:[], assign:{part:mat}}
+
+function setStatus(msg, cls="muted") { const s=$("#status"); s.className=cls; s.textContent=msg; }
+async function act(fn) { try { await fn(); } catch (e) { setStatus(e.message,"err"); } }
+
+async function init() {
+  CATALOG = await api("/api/catalog");
+  FAMILIES = Object.keys(CATALOG.materials).sort();
+
+  $("#classSel").innerHTML = Object.entries(CATALOG.classes)
+    .map(([c,n]) => `<option value="${c}">${c} (${n})</option>`).join("");
+  $("#classSel").onchange = loadShapes;
+  $("#shapeFilter").oninput = renderShapes;
+
+  const r = await api("/api/recipe");
+  $("#split").value = r.split; $("#level").value = r.level;
+  $("#size").value = r.target_size; $("#outdir").value = r.outdir;
+  for (const el of ["#split","#level","#size","#outdir"]) $(el).onchange = saveSettings;
+
+  $("#reseed").onclick = () => reseed(+$("#baseComp").value || 0);
+  $("#addCustom").onclick = addCustom;
+  $("#addByComps").onclick = addByComps;
+  $("#addComps").oninput = refreshCompPreview;
+  $("#saveBtn").onclick = () => act(async()=>{ const d=await post("/api/recipe/save",{path:$("#recipePath").value}); setStatus("Saved "+d.saved,"ok"); });
+  $("#loadBtn").onclick = () => act(async()=>{ const d=await post("/api/recipe/load",{path:$("#recipePath").value}); renderRecipe(d); setStatus("Loaded "+d.entries.length+" entries","ok"); });
+  $("#buildBtn").onclick = build;
+
+  // reveal the viewer only once a freshly built model has actually loaded
+  $("#viewer").addEventListener("load", () => { $("#viewer").style.visibility = "visible"; });
+
+  buildMatPopup();
+  initGutters();
+  initColResize();
+  await loadShapes();
+  renderRecipe(r);
+}
+
+async function saveSettings() {
+  await put("/api/settings", {
+    split:$("#split").value, level:$("#level").value,
+    target_size:$("#size").value, outdir:$("#outdir").value,
+  });
+  // split/level change the parts (coarse groups them) and which compositions
+  // exist, so rebuild the editor for the current shape; size alone just rescales.
+  renderShapes();                                  // re-mark which split each shape is in
+  if (current) await selectShape(current.shape_id);
+}
+
+// --- shapes (capped, filterable) ---
+async function loadShapes() {
+  ALL_SHAPES = await api("/api/shapes/" + $("#classSel").value);   // [{id, split}]
+  renderShapes();
+}
+function renderShapes() {
+  const q = $("#shapeFilter").value.trim().toLowerCase();
+  const shapes = q ? ALL_SHAPES.filter(s => s.id.includes(q)) : ALL_SHAPES;
+  const curSplit = $("#split").value;
+  $("#shapes").innerHTML = shapes.map(s => {
+    const sel = current && current.shape_id === s.id ? " sel" : "";
+    // dim shapes that belong to the other split — you'd have to switch Split
+    const off = s.split && s.split !== curSplit ? " offsplit" : "";
+    const tip = s.split ? ` — ${s.split} split` : "";
+    return `<button data-id="${s.id}" class="${sel}${off}" title="${s.id}${tip}">${s.id}` +
+      (s.split ? `<span class="sb">${s.split[0]}</span>` : "") + `</button>`;
+  }).join("") || `<span class="muted">no match</span>`;
+  $("#shapes").querySelectorAll("button").forEach(b => b.onclick = () => selectShape(b.dataset.id));
+}
+
+async function selectShape(shape_id, assign) {
+  // drop the previously loaded object from the viewport right away, so the
+  // stale model doesn't linger while the new one is built
+  clearViewer();
+  $("#vTitle").textContent = shape_id;
+  $("#vBusy").textContent = "loading…";
+  const d = await api("/api/parts/" + shape_id);
+  current = {shape_id, cls:d.class, parts:d.parts, assign:{}, n_comps:d.n_comps};
+  renderCompHint(d.n_comps);
+  if (assign) {                                  // explicit (e.g. viewing a recipe entry)
+    for (const p of d.parts) current.assign[p] = assign[p] || (await firstSeed(shape_id, p));
+  } else {                                        // seed from composition 0, like the REPL
+    let seed = {};
+    try { seed = await api(`/api/composition/${shape_id}/0`); } catch (e) {}
+    for (const p of d.parts) current.assign[p] = seed[p] || CATALOG.materials[FAMILIES[0]][0];
+  }
+  $("#shapes").querySelectorAll("button").forEach(b => b.classList.toggle("sel", b.dataset.id===shape_id));
+  renderEditor();
+  updatePreview();
+}
+async function firstSeed() { return CATALOG.materials[FAMILIES[0]][0]; }
+
+// --- texture editor with swatch pickers ---
+function renderEditor() {
+  $("#editorEmpty").style.display = "none";
+  $("#editor").style.display = "";
+  $("#parts").innerHTML = current.parts.map(p => {
+    const m = current.assign[p];
+    return `<div class="pname" title="${p}">${p}</div>
+      <div class="matfield" data-part="${p}" tabindex="0"
+           title="Click to choose a material — thumbnails show how each looks">
+        <img src="${thumbUrl(m)}" alt=""><span class="mname">${m}</span><span class="caret">▾</span>
+      </div>`;
+  }).join("");
+  $("#parts").querySelectorAll(".matfield").forEach(f =>
+    f.onclick = () => openMatPopup(f, f.dataset.part));
+  $("#objName").value = "";
+  refreshName();
+  refreshCompPreview();
+}
+
+// --- object-name preview (read-only): the auto content-hash name the add produces ---
+let nameTimer = null;
+function refreshName() {
+  if (!current) return;
+  clearTimeout(nameTimer);
+  nameTimer = setTimeout(async () => {
+    try {
+      const d = await post("/api/style_key",
+        {shape_id: current.shape_id, materials: current.assign});
+      $("#objName").value = (d.objects[0] || {}).name || "";
+    } catch (e) { /* leave last good value */ }
+  }, 250);
+}
+let compTimer = null;
+function refreshCompPreview() {
+  if (!current) { $("#compPreview").textContent = ""; return; }
+  clearTimeout(compTimer);
+  compTimer = setTimeout(async () => {
+    try {
+      const d = await post("/api/style_key",
+        {shape_id: current.shape_id, comps: $("#addComps").value});
+      const ns = d.objects.map(o => o.name);
+      $("#compPreview").textContent = ns.length === 1
+        ? "→ " + ns[0]
+        : `→ ${ns.length} objects: ` + ns.join(", ");
+    } catch (e) { $("#compPreview").textContent = "→ " + e.message; }
+  }, 250);
+}
+
+// hint (left panel): how to type composition specs + how many this shape has
+function renderCompHint(n) {
+  const el = $("#compHint");
+  if (!current) {
+    el.textContent = "Select a shape to see its available compositions.";
+    return;
+  }
+  if (!n) {
+    el.textContent = `${current.shape_id}: no ready-made compositions in this split / level.`;
+    return;
+  }
+  el.innerHTML =
+    `<b>${current.shape_id}</b> has <b>${n}</b> compositions (indices 0–${n - 1}).`;
+}
+
+async function reseed(comp_k) {
+  try {
+    const seed = await api(`/api/composition/${current.shape_id}/${comp_k}`);
+    for (const p of current.parts) if (seed[p]) current.assign[p] = seed[p];
+    renderEditor(); updatePreview();
+    setStatus("Reseeded from composition " + comp_k, "ok");
+  } catch (e) { setStatus(e.message, "err"); }
+}
+
+// --- shared material picker popup (thumbnail + name, type-to-filter) ---
+let popupPart = null;
+function buildMatPopup() {
+  const items = $("#matItems");
+  items.innerHTML = FAMILIES.map(fam =>
+    `<div class="matgroup">${fam}</div>` +
+    CATALOG.materials[fam].map(m =>
+      `<div class="matitem" data-mat="${m}">
+         <img loading="lazy" src="${thumbUrl(m)}" alt=""><span>${m}</span></div>`).join("")
+  ).join("");
+  items.onclick = e => { const it = e.target.closest(".matitem"); if (it) pickMaterial(it.dataset.mat); };
+  $("#matSearch").oninput = () => {
+    const q = $("#matSearch").value.trim().toLowerCase();
+    $("#matPopup").classList.toggle("filtering", !!q);
+    items.querySelectorAll(".matitem").forEach(it =>
+      it.style.display = it.dataset.mat.includes(q) ? "" : "none");
+  };
+  document.addEventListener("mousedown", e => {
+    if ($("#matPopup").classList.contains("open")
+        && !$("#matPopup").contains(e.target) && !e.target.closest(".matfield"))
+      closeMatPopup();
+  });
+}
+function openMatPopup(fieldEl, part) {
+  popupPart = part;
+  const pop = $("#matPopup"), r = fieldEl.getBoundingClientRect();
+  pop.style.left = Math.min(r.left, window.innerWidth - 270) + "px";
+  pop.style.top = Math.min(r.bottom + 2, window.innerHeight - 320) + "px";
+  pop.classList.add("open");
+  $("#matSearch").value = ""; $("#matSearch").dispatchEvent(new Event("input"));
+  $("#matSearch").focus();
+  // jump the list to the current material's group
+  const cur = $("#matItems").querySelector(`.matitem[data-mat="${CSS.escape(current.assign[part])}"]`);
+  if (cur) cur.scrollIntoView({block:"center"});
+}
+function closeMatPopup() { $("#matPopup").classList.remove("open"); popupPart = null; }
+function pickMaterial(mat) {
+  current.assign[popupPart] = mat;
+  const field = $(`.matfield[data-part="${CSS.escape(popupPart)}"]`);
+  field.querySelector("img").src = thumbUrl(mat);
+  field.querySelector(".mname").textContent = mat;
+  closeMatPopup();
+  updatePreview();
+}
+
+// --- debounced live preview ---
+let previewTimer = null, previewSeq = 0;
+
+// <model-viewer> keeps rendering the last model when src is cleared, so hide the
+// element outright; the "load" listener below reveals it once the new glb is in.
+function clearViewer() {
+  const v = $("#viewer");
+  v.removeAttribute("src");
+  v.style.visibility = "hidden";
+  $("#vMeta").textContent = "";
+}
+
+function updatePreview() {
+  $("#vTitle").textContent = `${current.cls}  ${current.shape_id}`;
+  $("#vBusy").textContent = "rebuilding…";
+  clearViewer();
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(doPreview, 300);
+  refreshName();
+  refreshCompPreview();
+}
+async function doPreview() {
+  const seq = ++previewSeq;
+  clearViewer();                               // stay empty while the glb builds
+  try {
+    const d = await post("/api/preview", {shape_id:current.shape_id, materials:current.assign});
+    if (seq !== previewSeq) return;            // a newer edit superseded this one
+    $("#viewer").src = d.url;
+    $("#vMeta").textContent = `scale ${d.scale}  extents [${d.extents.join(", ")}]`;
+    $("#vBusy").textContent = "";
+  } catch (e) {
+    if (seq === previewSeq) { $("#vBusy").textContent=""; setStatus(e.message,"err"); }
+  }
+}
+
+// --- recipe ---
+function addCustom() {
+  act(async () => {
+    const d = await post("/api/recipe/entries",
+      {shape_id:current.shape_id, materials:current.assign});
+    renderRecipe(d); setStatus("Added hand-textured object — rename it in the list below", "ok");
+  });
+}
+function addByComps() {
+  act(async () => {
+    const before = (LAST_RECIPE?.entries || []).length;
+    const d = await post("/api/recipe/entries", {shape_id:current.shape_id, comps:$("#addComps").value});
+    renderRecipe(d);
+    setStatus(`Added ${d.entries.length - before} object(s) from composition(s)`, "ok");
+  });
+}
+
+function build() {
+  act(async () => {
+    setStatus("Building… runs build_styled_scene for every entry", "muted");
+    const d = await post("/api/build");
+    setStatus(`Built ${d.names.length} object(s) → ${d.outdir}`, "ok");
+  });
+}
+
+let LAST_RECIPE = null;
+function renderRecipe(r) {
+  LAST_RECIPE = r;
+  const tb = $("#recipeTable").querySelector("tbody");
+  if (!r.entries.length) {
+    tb.innerHTML = `<tr><td colspan="4" class="muted">(empty — add objects above)</td></tr>`;
+    return;
+  }
+  const esc = s => String(s ?? "").replace(/"/g, "&quot;");
+  const detail = e => Object.entries(e.materials).map(([p,m]) => `${p}→${m}`).join(", ")
+    || (e.error
+        ? `<span class="err">materials don't match <b>${e.level}</b> level (edit the recipe)</span>`
+        : "");
+  tb.innerHTML = r.entries.map(e =>
+    `<tr class="entry-row" data-i="${e.index}"
+       title="Click the row to load this entry into the editor & 3D preview">
+      <td>${e.index}</td>
+      <td class="namecell">
+        <input class="rn" data-i="${e.index}" value="${esc(e.name)}" readonly
+          title="Locked. Click the lock to rename; clear the field to restore the auto name.">
+        <button class="lock-in" data-i="${e.index}" title="Unlock to rename">🔒</button>
+      </td>
+      <td class="muted">${detail(e)}</td>
+      <td style="white-space:nowrap">
+        <button class="x" data-i="${e.index}" title="Remove from recipe">✕</button>
+      </td></tr>`
+  ).join("");
+  tb.querySelectorAll("button.x").forEach(b =>
+    b.onclick = e => { e.stopPropagation();
+      act(async()=>{ renderRecipe(await del("/api/recipe/entries/"+b.dataset.i)); }); });
+  tb.querySelectorAll("tr.entry-row").forEach(tr =>
+    tr.onclick = e => {
+      // let the name field / lock / delete controls handle their own clicks
+      if (e.target.closest("input, button")) return;
+      viewEntry(r.entries[+tr.dataset.i]);
+    });
+  tb.querySelectorAll("button.lock-in").forEach(btn =>
+    btn.onclick = () => {
+      const inp = btn.parentElement.querySelector("input.rn");
+      inp.readOnly = !inp.readOnly;
+      btn.textContent = inp.readOnly ? "🔒" : "🔓";
+      if (inp.readOnly) inp.value = r.entries[+btn.dataset.i].name;   // revert on re-lock
+      else { inp.focus(); inp.select(); }
+    });
+  tb.querySelectorAll("input.rn").forEach(inp =>
+    inp.onchange = () => {
+      if (inp.readOnly) return;
+      act(async () =>
+        renderRecipe(await api("/api/recipe/entries/" + inp.dataset.i, {
+          method:"PATCH", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({name: inp.value.trim()}),
+        })));
+    });
+}
+
+async function viewEntry(e) {
+  await act(async () => {
+    // an entry's material keys are for the level it was created at; match it.
+    if (e.level !== $("#level").value) { $("#level").value = e.level; await saveSettings(); }
+    await selectShape(e.shape_id, e.materials);
+    setStatus(`Viewing ${e.name || e.shape_id}`, "ok");
+  });
+}
+
+// --- pane resizing ---
+function initGutters() {
+  const appRect = () => $(".app").getBoundingClientRect();
+  const set = (k,v) => document.documentElement.style.setProperty(k, v+"px");
+  const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi, v));
+  const drag = (id, cursor, onMove) => {
+    $(id).addEventListener("mousedown", ev => {
+      ev.preventDefault();
+      document.body.style.cursor = cursor; document.body.style.userSelect = "none";
+      const mv = e => onMove(e, appRect());
+      const up = () => { document.removeEventListener("mousemove", mv);
+        document.removeEventListener("mouseup", up);
+        document.body.style.cursor=""; document.body.style.userSelect=""; };
+      document.addEventListener("mousemove", mv);
+      document.addEventListener("mouseup", up);
+    });
+  };
+  drag("#gl","col-resize",(e,r)=>set("--lw", clamp(e.clientX-r.left, 160, r.width-360)));
+  drag("#gr","col-resize",(e,r)=>set("--rw", clamp(r.right-e.clientX, 200, r.width-360)));
+  drag("#gb","row-resize",(e,r)=>set("--bh", clamp(r.bottom-e.clientY, 60, r.height-160)));
+}
+
+// --- recipe table column resizing ---
+function initColResize() {
+  const cols = $("#recipeTable").querySelectorAll("colgroup col");
+  $("#recipeTable").querySelectorAll("th .colgrip").forEach((grip, i) => {
+    grip.addEventListener("mousedown", ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      const startX = ev.clientX;
+      const startW = cols[i].getBoundingClientRect().width;
+      const mv = e => { cols[i].style.width =
+        Math.max(30, startW + e.clientX - startX) + "px"; };
+      const up = () => {
+        document.removeEventListener("mousemove", mv);
+        document.removeEventListener("mouseup", up);
+        document.body.style.cursor = ""; document.body.style.userSelect = "";
+      };
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+      document.addEventListener("mousemove", mv);
+      document.addEventListener("mouseup", up);
+    });
+  });
+}
+
+init().catch(e => setStatus("Init failed: " + e.message, "err"));
+</script>
+</body>
+</html>
