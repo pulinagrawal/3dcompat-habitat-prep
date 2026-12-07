@@ -388,6 +388,7 @@ exits. Useful in scripts or CI.
     vase_001_glassvase/ ...                 # entries with a name: keep that name
   object_names.yaml                         # ready-to-paste list of object names
   object_manifest.yaml                      # name -> shape_id, level, materials
+  recipe.yaml                               # copy of the recipe that built this
 ```
 
 - **Object names** follow `<class>_<shape_num>_<suffix>`, where `<suffix>` is an
@@ -397,6 +398,9 @@ exits. Useful in scripts or CI.
   texturing every part the same way collapse together.
 - `object_manifest.yaml` is the reverse lookup: for each name, the `shape_id`,
   `level`, and the exact resolved `{part: material}` map.
+- `recipe.yaml` is a copy of the recipe used for the build, so every dataset
+  carries what it needs to be rebuilt (`--recipe <outdir>/recipe.yaml --build`)
+  or reopened for editing. It is overwritten on each build.
 - Meshes are rescaled so the largest dimension equals `size` (default 0.12 m)
   and centered on their bounding box, so they behave like YCB objects in Habitat.
 - `object_names.yaml` lists every object — paste these names into your Monty

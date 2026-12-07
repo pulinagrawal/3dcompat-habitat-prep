@@ -83,6 +83,8 @@ covers the shell tool but the web app exposes the same choices.
 - `object_names.yaml` — the names to list in Monty's env interface configs.
 - `object_manifest.yaml` — records what `{part: material}` map each name
   resolved to.
+- `recipe.yaml` — a copy of the recipe that produced the build, so the dataset
+  can be rebuilt or reloaded from its own directory.
 
 Each object is named `<class>_<shape_num>_<hash>`, where `<hash>` is an 8-char
 digest of the resolved `{part: material}` map (or a `name` you give the entry).

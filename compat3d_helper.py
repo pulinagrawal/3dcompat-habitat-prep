@@ -175,7 +175,8 @@ def build(catalog, recipe):
     named from that content, so two entries describing the same object (same
     parts + materials, at either semantic level) collapse to a single ``.glb``
     written once. Alongside ``object_names.yaml`` a ``object_manifest.yaml``
-    records what each name resolved to.
+    records what each name resolved to, and a copy of the recipe itself is
+    saved as ``recipe.yaml`` so the dataset can be rebuilt from its own output.
     """
     names = []
     manifest = {}
@@ -217,9 +218,12 @@ def build(catalog, recipe):
     names_path.write_text(yaml.safe_dump({"object_names": names}, sort_keys=False))
     manifest_path = outdir / "object_manifest.yaml"
     manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False))
+    recipe_path = outdir / "recipe.yaml"
+    recipe.save(recipe_path)
     print(f"\nWrote {len(names)} objects to {outdir}")
     print(f"Object names list: {names_path}")
     print(f"Object manifest:   {manifest_path}")
+    print(f"Recipe:            {recipe_path}")
     return names
 
 
